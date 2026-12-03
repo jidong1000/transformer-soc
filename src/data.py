@@ -1,25 +1,23 @@
 import pandas as pd
-from torch.utils.data import Dataset
 import torch
-from config import *
+from torch.utils.data import ConcatDataset, Dataset
+from config import DATA_DIR, FEATURE_COLS, WIN_SIZE
 
-'''
-对数据进行标准化处理
-'''
-def data_normalize(data, reference_data=None):
-    reference_features = (data if reference_data is None else reference_data)[FEATURE_COLS]
-    mean = reference_features.mean()
-    std = reference_features.std().replace(0, 1)
-    # 保留其他列的信息
+
+def data_normalize(data):
+    """使用本数据的均值和标准差对输入特征进行标准化。"""
+    features = data[FEATURE_COLS]
+    mean = features.mean()
+    std = features.std().replace(0, 1)
     norm_data = data.copy()
-    norm_data[FEATURE_COLS] = (data[FEATURE_COLS] - mean) / std
-
+    norm_data[FEATURE_COLS] = (features - mean) / std
+    norm_data.attrs['normalization_stats'] = {'mean': mean.to_dict(), 'std': std.to_dict()}
     return norm_data
 
-'''
-构造数据集类
-'''
+
 class SOCDataset(Dataset):
+    """在一个连续片段内生成滑动窗口，标签取窗口末点。"""
+
     def __init__(self, features, soc, win_size):
         self.win_size = win_size
         self.features = torch.from_numpy(features.to_numpy(dtype='float32'))
@@ -31,11 +29,33 @@ class SOCDataset(Dataset):
     def __getitem__(self, idx):
         start_idx = idx
         end_idx = start_idx + self.win_size
-
+        
         return self.features[start_idx:end_idx], self.soc[end_idx - 1:end_idx]
 
-if __name__ == "__main__":
-    raw_train_data = pd.read_csv(DATA_DIR / '25degC_UDDS.csv')
-    norm_data = data_normalize(raw_train_data)
-    datasets = SOCDataset(norm_data[FEATURE_COLS], norm_data['soc'], WIN_SIZE)
-    # print(datasets[0])
+
+def concat_data(filenames):
+    """合并训练行统一标准化，再按文件和片段分别生成窗口。"""
+    frames = []
+    for file_id, filename in enumerate(filenames):
+        frame = pd.read_csv(DATA_DIR / filename, usecols=['Time', *FEATURE_COLS, 'soc'])
+        dt = frame['Time'].diff()
+        # 相邻时间差在 (0, 0.2] 秒内时沿用当前片段。
+        frame['segment'] = (~dt.between(0, 0.2, inclusive='right')).cumsum()
+        segment_size = frame.groupby('segment')['Time'].transform('size')
+        eligible = frame.loc[segment_size >= WIN_SIZE]
+        if not eligible.empty:
+            frames.append(eligible.assign(file_id=file_id))
+
+    if not frames:
+        raise ValueError(f'训练文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
+
+    combined = pd.concat(frames, ignore_index=True)
+    norm_data = data_normalize(combined)
+
+    datasets = []
+    for _, segment in norm_data.groupby(['file_id', 'segment'], sort=False):
+        datasets.append(SOCDataset(segment[FEATURE_COLS], segment['soc'], WIN_SIZE))
+
+    dataset = ConcatDataset(datasets)
+    dataset.normalization_stats = norm_data.attrs['normalization_stats']
+    return dataset

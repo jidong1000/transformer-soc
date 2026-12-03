@@ -1,94 +1,55 @@
 # 基于 Transformer 的电池 SOC 估计
 
-使用 PyTorch Transformer Encoder，根据电压、电流和电池温度的时间序列估计电池荷电状态（State of Charge，SOC）。模型读取一个连续采样窗口，输出窗口最后一个采样点的 SOC。
+本项目根据电压（`Voltage`）、电流（`Current`）和实测电池温度（`Battery_Temp_degC`）估计电池荷电状态（SOC）。模型读取连续 100 行特征，估计窗口最后一行的 `soc`。
 
-## 快速开始
+本次对比数据集拼接前后的两份权重。**融合组在三个 25 °C 测试集上的 MAE、RMSE、MSE 和最大绝对误差均下降，US06 的平均误差改善最大。**
 
-在项目根目录执行以下命令。当前训练和权重加载使用 CUDA。已验证的评估环境为 Python 3.11 和 PyTorch 2.6.0（CUDA 12.4）。安装时请选择与你的系统和显卡驱动匹配的 CUDA 版本。[PyTorch 安装指南](https://pytorch.org/get-started/locally/)
+## 实验分组
 
-安装 PyTorch 后，安装其余依赖并确认 CUDA 可用。最后一条命令应输出 `True`。
+| 组别 | 训练数据 | 训练窗口数 | 模型权重 |
+| --- | --- | ---: | --- |
+| A · 拼接前（对照组） | `25degC_UDDS.csv` | 224,087 | `models/soc_transformer.pt` |
+| B · 拼接后（融合组） | `25degC_UDDS.csv` + `-10degC_HPPC.csv`、`0degC_HPPC.csv`、`10degC_HPPC.csv` | 294,878 | `models/soc_transformer_advanced.pt` |
+
+A 组用 UDDS 的原始行做标准化和切窗。B 组先在各文件内按时间切段，相邻行的时间差须满足 `0 < Δt ≤ 0.2` 秒。保留至少 100 行的片段，用这些片段的训练行统一计算均值和标准差，再分别切窗并合并样本。融合组的窗口限定在单个文件的同一片段内。
+
+B 组的 UDDS 提供 222,503 个窗口，−10、0、10 °C HPPC 分别提供 22,333、24,220、25,822 个窗口。HPPC 合计占训练窗口的 **24.5%**。训练使用 `DataLoader` 对合并后的窗口做随机打乱，各温度的份额由有效窗口数决定。
+
+两组采用相同的 Transformer 架构和训练超参数，包括 100 点窗口、批大小 64、Adam、学习率 0.001、MSE 损失和 10 轮训练。A、B 两组各自用配套的 `.norm.json` 标准化测试特征。相关设置见 [`src/config.py`](src/config.py)、[`src/data.py`](src/data.py) 和 [`src/train.py`](src/train.py)。
+
+## 评估结果
+
+用同一个 [`src/evaluate.py`](src/evaluate.py) 和相同的测试窗口评估两组权重。HWFTa 与 US06 是留出的驾驶工况，25 °C HPPC 是留出的脉冲试验。评估脚本在每个测试文件内按原始行切窗。表内数值按 **A → B** 排列，指标越低越好。MAE 相对降幅按 `(A − B) / A` 计算。
+
+| 测试工况 | 窗口数 | MAE | RMSE | MSE | 最大绝对误差 | MAE 相对降幅 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25 °C HWFTa | 75,855 | 0.029854 → 0.019668 | 0.033754 → 0.023927 | 0.001139 → 0.000573 | 0.081574 → 0.079180 | 34.12% |
+| 25 °C US06 | 47,961 | 0.197113 → 0.040047 | 0.229492 → 0.050291 | 0.052666 → 0.002529 | 0.574408 → 0.416309 | 79.68% |
+| 25 °C HPPC | 102,701 | 0.012880 → 0.009822 | 0.036895 → 0.017756 | 0.001361 → 0.000315 | 0.495172 → 0.283535 | 23.74% |
+
+SOC 以 0 到 1 表示。例如 HWFTa 的 MAE 从 2.99 降至 1.97 个 SOC 百分点，绝对下降约 1.02 个百分点。
+
+## 结果分析
+
+- **HWFTa 的平均误差下降，最大误差变化较小。** MAE 相对下降 34.12%，最大误差由 8.16 降至 7.92 个百分点。融合方案在这条工况上的收益主要体现在整体误差。
+- **US06 的改善最大，仍有个别高误差窗口。** MAE 从 19.71 降至 4.00 个百分点，绝对误差的第 95 百分位从 35.88 降至 9.22 个百分点。融合组的最大误差仍为 41.63 个百分点。
+- **25 °C HPPC 的改善主要出现在含通电记录的窗口。** 按窗口内是否出现 `abs(Current) >= 0.01` 分组，13,119 个含通电记录的窗口中，MAE 从 4.73 降至 2.64 个百分点。其余 89,582 个近零电流窗口中，MAE 从 0.78 降至 0.74 个百分点。全体 HPPC 窗口的最大误差仍有 28.35 个百分点。
+
+## 结论
+
+在本次留出的 25 °C 驾驶工况和 HPPC 试验上，融合组的误差更低，可作为后续实验的基线。US06 和 HPPC 上残余的高误差窗口值得优先检查。
+
+这次对比衡量的是整套融合训练流程的收益。加入 HPPC 的同时，训练切段和标准化统计也发生了变化。相同的 10 轮训练下，优化器更新次数从 35,020 增至 46,080，约增加 31.6%。要量化 HPPC 数据本身的贡献，下一轮可对两组采用同样的切段规则、固定更新步数，并用多组配对随机种子复训。低温驾驶的泛化表现还需用独立的低温驾驶数据验证。
+
+## 复现评估
+
+在项目根目录运行。此次评估使用 Python 3.11 和 PyTorch 2.6.0（CUDA 12.4）。安装合适的 PyTorch 后，安装 `pandas`、`tqdm` 和 `tensorboard`。[PyTorch 安装指南](https://pytorch.org/get-started/locally/)
 
 ```powershell
 python -m pip install pandas tqdm tensorboard
-python -c "import torch; print(torch.cuda.is_available())"
-```
-
-### 评估现有权重
-
-项目已包含 `models/soc_transformer.pt`，可以直接在 HWFTa 数据上评估。
-
-```powershell
 python src/evaluate.py
 ```
 
-现有权重在默认 100 点窗口下的实测结果如下，共 75,855 个评估样本。
+评估入口默认加载融合组。要评估对照组，将 `src/evaluate.py` 中 `model_path` 的文件名切换为 `soc_transformer.pt` 后运行相同命令。评估脚本根据权重文件名自动查找对应的 `.norm.json`。
 
-| 指标 | 数值 |
-| --- | ---: |
-| MSE（均方误差） | 0.001139 |
-| MAE（平均绝对误差） | 0.029854 |
-| RMSE（均方根误差） | 0.033754 |
-| MAX_ERROR（最大绝对误差） | 0.081574 |
-
-SOC 标签按 0 到 1 的比例表示，此次评估的 MAE 约为 2.99 个百分点。
-
-### 重新训练
-
-训练脚本读取 UDDS 数据，默认运行 10 轮。训练完成后会覆盖 `models/soc_transformer.pt`。如需保留现有权重，请先备份。训练结束后可以再次运行 `python src/evaluate.py` 评估新权重。
-
-```powershell
-python src/train.py
-```
-
-### 查看训练曲线
-
-每次训练会在 `runs/` 下创建一个以时间戳命名的目录，并按轮记录 `Loss/train`。
-
-```powershell
-python -m tensorboard.main --logdir runs
-```
-
-打开 [TensorBoard](http://localhost:6006) 查看各次训练的 MSE 曲线。
-
-## 数据与预处理
-
-| 文件 | 默认用途 |
-| --- | --- |
-| `data/25degC_UDDS.csv` | 训练，并提供标准化所用的均值和标准差 |
-| `data/25degC_HWFTa.csv` | 跨工况评估 |
-| `data/25degC_US06.csv` | 随附的额外工况数据，默认脚本未读取 |
-
-CSV 中的 `Voltage`、`Current` 和 `Battery_Temp_degC` 是模型输入，`soc` 是标签。`Time` 和 `Ah` 保留在原始 CSV 中。使用自己的数据时，请保留输入和标签列名，按时间顺序排列各行，并确保每个文件至少有一个完整窗口的数据。
-
-训练和评估都使用 UDDS 训练集的特征均值和标准差来标准化输入。滑动窗口的步长为 1，默认每个样本包含连续 100 行，标签取第 100 行的 `soc`。
-
-## 默认配置
-
-| 参数 | 默认值 |
-| --- | --- |
-| 窗口长度 `WIN_SIZE` | 100 个采样点 |
-| 批大小 `BATCH_SIZE` | 64 |
-| 学习率 `LEARNING_RATE` | 0.001 |
-| 训练轮数 `EPOCH_NUM` | 10 |
-| 优化器与损失函数 | Adam、MSELoss |
-| 模型维度 / 注意力头数 / Encoder 层数 | 32 / 4 / 2 |
-| 前馈层维度 / Dropout | 32 / 0.1 |
-
-训练参数在 [`src/config.py`](src/config.py) 中。修改模型结构时，需要同步更新 [`src/train.py`](src/train.py) 和 [`src/evaluate.py`](src/evaluate.py) 中的模型定义。修改窗口长度或模型维度后，请使用对应配置的权重。
-
-仅使用 CPU 时，训练入口的 `device` 需设为 `'cpu'`，评估脚本加载权重时需将 `map_location='cuda'` 改为 `map_location=device`。
-
-## 项目结构
-
-```text
-transformer/
-├── data/                  # 25 °C 工况 CSV
-├── models/                # 模型权重
-├── runs/                  # TensorBoard 训练日志
-└── src/
-    ├── config.py          # 路径与训练参数
-    ├── data.py            # 特征标准化与滑动窗口数据集
-    ├── model.py           # Transformer Encoder 与 SOC 回归层
-    ├── train.py           # 训练与权重保存
-    └── evaluate.py        # 权重加载与误差评估
-```
+`python src/train.py` 会训练融合组并覆盖其权重和标准化文件。训练日志位于 `runs/`，可用 `python -m tensorboard.main --logdir runs` 查看 `Loss/train`。

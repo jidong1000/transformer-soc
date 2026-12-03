@@ -1,10 +1,10 @@
+import json
 import torch
 from torch import nn, optim
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 from datetime import datetime
 from torch.utils.tensorboard import SummaryWriter
-import pandas as pd
 from config import *
 from data import *
 from model import Transformer
@@ -45,22 +45,28 @@ def train(model, datasets, device='cuda'):
 
 if __name__ == '__main__':
     # 加载数据集
-    raw_train_data = pd.read_csv(DATA_DIR / '25degC_UDDS.csv')
-    norm_data = data_normalize(raw_train_data)
-    datasets = SOCDataset(norm_data[FEATURE_COLS], norm_data['soc'], WIN_SIZE)
+    train_files = [
+        '25degC_UDDS.csv',
+        '-10degC_HPPC.csv',
+        '0degC_HPPC.csv',
+        '10degC_HPPC.csv'
+    ]
+    datasets = concat_data(train_files)
     # 加载模型
     model = Transformer(
         input_size=len(FEATURE_COLS),
-        d_model=32, 
-        nhead=4,
-        num_layers=2,
-        dim_feedforward=32,
-        dropout=0.1,
+        d_model=D_MODEL, 
+        nhead=NHEAD,
+        num_layers=NUM_LAYERS,
+        dim_feedforward=DIM_FEEDFORWARD,
+        dropout=DROPOUT,
         max_len=WIN_SIZE
     )
     # 训练
     train(model, datasets, device='cuda')
 
-    save_path = MODELS_DIR / "soc_transformer.pt"
+    save_path = MODELS_DIR / "soc_transformer_advanced.pt"
     save_path.parent.mkdir(parents=True, exist_ok=True)
+    stats_json = json.dumps(datasets.normalization_stats, indent=2, allow_nan=False)
     torch.save(model.state_dict(), save_path)
+    save_path.with_suffix('.norm.json').write_text(stats_json + '\n', encoding='utf-8')
