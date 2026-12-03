@@ -4,14 +4,14 @@ from torch.utils.data import ConcatDataset, Dataset
 from config import DATA_DIR, FEATURE_COLS, WIN_SIZE
 
 
-def data_normalize(data):
-    """使用本数据的均值和标准差对输入特征进行标准化。"""
+def data_normalize(data, *, stats=None):
+    """使用提供的训练统计量标准化，默认从当前数据计算统计量。"""
     features = data[FEATURE_COLS]
-    mean = features.mean()
-    std = features.std().replace(0, 1)
+    if stats is None:
+        stats = pd.DataFrame({'mean': features.mean(), 'std': features.std().replace(0, 1)})
     norm_data = data.copy()
-    norm_data[FEATURE_COLS] = (features - mean) / std
-    norm_data.attrs['normalization_stats'] = {'mean': mean.to_dict(), 'std': std.to_dict()}
+    norm_data[FEATURE_COLS] = (features - stats['mean']) / stats['std']
+    norm_data.attrs['normalization_stats'] = stats.to_dict()
     return norm_data
 
 
@@ -33,8 +33,8 @@ class SOCDataset(Dataset):
         return self.features[start_idx:end_idx], self.soc[end_idx - 1:end_idx]
 
 
-def concat_data(filenames):
-    """合并训练行统一标准化，再按文件和片段分别生成窗口。"""
+def concat_data(filenames, *, stats=None):
+    """按文件和时间切段，统一标准化后在各片段内生成窗口。"""
     frames = []
     for file_id, filename in enumerate(filenames):
         frame = pd.read_csv(DATA_DIR / filename, usecols=['Time', *FEATURE_COLS, 'soc'])
@@ -47,10 +47,10 @@ def concat_data(filenames):
             frames.append(eligible.assign(file_id=file_id))
 
     if not frames:
-        raise ValueError(f'训练文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
+        raise ValueError(f'数据文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
 
     combined = pd.concat(frames, ignore_index=True)
-    norm_data = data_normalize(combined)
+    norm_data = data_normalize(combined, stats=stats)
 
     datasets = []
     for _, segment in norm_data.groupby(['file_id', 'segment'], sort=False):

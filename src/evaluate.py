@@ -2,8 +2,8 @@ from math import sqrt
 import pandas as pd
 import torch
 from torch.utils.data import DataLoader
-from config import BATCH_SIZE, DATA_DIR, FEATURE_COLS, MODELS_DIR, WIN_SIZE
-from data import SOCDataset
+from config import BATCH_SIZE, FEATURE_COLS, MODELS_DIR, WIN_SIZE
+from data import concat_data
 from model import Transformer
 
 
@@ -61,9 +61,7 @@ if __name__ == "__main__":
     model.load_state_dict(state_dict)
 
     for filename in ('25degC_US06.csv', '25degC_HWFTa.csv', '25degC_HPPC.csv'):
-        raw_test_data = pd.read_csv(DATA_DIR / filename)
-        features = (raw_test_data[FEATURE_COLS] - stats['mean']) / stats['std']
-        datasets = SOCDataset(features, raw_test_data['soc'], WIN_SIZE)
+        datasets = concat_data([filename], stats=stats)
         print(f'{filename}，评估设备: {device}，样本数: {len(datasets)}')
         metrics = evaluate(model, datasets, device=device)
         for name, value in metrics.items():

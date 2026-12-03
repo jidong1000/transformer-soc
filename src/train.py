@@ -65,7 +65,7 @@ if __name__ == '__main__':
     # 训练
     train(model, datasets, device='cuda')
 
-    save_path = MODELS_DIR / "soc_transformer_advanced.pt"
+    save_path = MODELS_DIR / "soc_transformer.pt"
     save_path.parent.mkdir(parents=True, exist_ok=True)
     stats_json = json.dumps(datasets.normalization_stats, indent=2, allow_nan=False)
     torch.save(model.state_dict(), save_path)
