@@ -2,7 +2,7 @@ from math import sqrt
 import pandas as pd
 import torch
 from torch.utils.data import DataLoader
-from config import BATCH_SIZE, FEATURE_COLS, MODELS_DIR, WIN_SIZE
+from config import *
 from data import concat_data
 from model import Transformer
 
@@ -50,11 +50,11 @@ if __name__ == "__main__":
 
     model = Transformer(
         input_size=len(FEATURE_COLS),
-        d_model=32,
-        nhead=4,
-        num_layers=2,
-        dim_feedforward=32,
-        dropout=0.1,
+        d_model=D_MODEL, 
+        nhead=NHEAD,
+        num_layers=NUM_LAYERS,
+        dim_feedforward=DIM_FEEDFORWARD,
+        dropout=DROPOUT,
         max_len=WIN_SIZE,
     )
     state_dict = torch.load(model_path, map_location=device, weights_only=True)
