@@ -6,7 +6,7 @@ from tqdm import tqdm
 from datetime import datetime
 from torch.utils.tensorboard import SummaryWriter
 from config import *
-from data import *
+from data import concat_data
 from model import Transformer
 
 def train(model, datasets, device='cuda'):
@@ -44,14 +44,7 @@ def train(model, datasets, device='cuda'):
             tqdm.write(f'Epoch {epoch + 1}/{EPOCH_NUM}, train MSE:{epoch_loss:.6f}')
 
 if __name__ == '__main__':
-    # 加载数据集
-    train_files = [
-        '25degC_UDDS.csv',
-        '-10degC_HPPC.csv',
-        '0degC_HPPC.csv',
-        '10degC_HPPC.csv'
-    ]
-    datasets = concat_data(train_files)
+    datasets = concat_data(TRAIN_FILES)
     # 加载模型
     model = Transformer(
         input_size=len(FEATURE_COLS),
@@ -65,7 +58,7 @@ if __name__ == '__main__':
     # 训练
     train(model, datasets, device='cuda')
 
-    save_path = MODELS_DIR / "soc_transformer_advanced.pt"
+    save_path = DRIVE_MODEL_PATH
     save_path.parent.mkdir(parents=True, exist_ok=True)
     stats_json = json.dumps(datasets.normalization_stats, indent=2, allow_nan=False)
     torch.save(model.state_dict(), save_path)

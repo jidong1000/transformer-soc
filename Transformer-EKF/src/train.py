@@ -1,5 +1,3 @@
-import pandas as pd
-from scipy.io import loadmat
 import json
 import torch
 from torch import nn, optim
@@ -8,7 +6,7 @@ from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 from datetime import datetime
 from config import *
-from data import *
+from data import concat_data
 from model import *
 
 def train(model, datasets, device='cuda'):
@@ -44,13 +42,7 @@ def train(model, datasets, device='cuda'):
             tqdm.write(f'Epoch {epoch + 1}/{EPOCH_NUM}, train MSE:{epoch_loss:.6f}')
 
 if __name__ == "__main__":
-    raw_data = pd.read_csv(DATA_DIR / '25degC_UDDS.csv')
-    ocv_soc_table = loadmat(DATA_DIR / 'OCV_SOC_25C_C20.mat')
-    ecm_params = loadmat(DATA_DIR / 'ECM_1RC_25C_HPPC.mat')
-
-    raw_data['Delta_Ut'] = Calculate_Delta_Ut(raw_data, ocv_soc_table['SOC_list'], ocv_soc_table['OCV_list'], ecm_params['R0'], ecm_params['R1'], ecm_params['C1'])
-    norm_data = data_normalize(raw_data)
-    datasets = Delta_Ut_Dataset(norm_data[FEATURE_COLS], raw_data['Delta_Ut'], WIN_SIZE)
+    datasets = concat_data(TRAIN_FILES)
 
     model = Transformer(
         input_size=len(FEATURE_COLS),
@@ -63,8 +55,8 @@ if __name__ == "__main__":
     )
 
     train(model, datasets, device='cuda')
-    save_path = MODELS_DIR / "soc_transformer_Ut.pt"
+    save_path = DRIVE_MODEL_PATH
     save_path.parent.mkdir(parents=True, exist_ok=True)
-    stats_json = json.dumps(norm_data.attrs['normalization_stats'], indent=2, allow_nan=False)
+    stats_json = json.dumps(datasets.normalization_stats, indent=2, allow_nan=False)
     torch.save(model.state_dict(), save_path)
     save_path.with_suffix('.norm.json').write_text(stats_json + '\n', encoding='utf-8')

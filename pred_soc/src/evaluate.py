@@ -44,8 +44,9 @@ def evaluate(model, datasets, device='cuda'):
 if __name__ == "__main__":
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
-    # 使用训练集的均值和标准差处理测试集。
-    model_path = MODELS_DIR / 'soc_transformer_advanced.pt'
+    model_path = DRIVE_MODEL_PATH
+    if not model_path.is_file():
+        raise SystemExit(f'未找到 {model_path.name}，请先运行 train.py。')
     stats = pd.read_json(model_path.with_suffix('.norm.json'), precise_float=True).loc[FEATURE_COLS]
 
     model = Transformer(
@@ -60,9 +61,9 @@ if __name__ == "__main__":
     state_dict = torch.load(model_path, map_location=device, weights_only=True)
     model.load_state_dict(state_dict)
 
-    for filename in ('25degC_US06.csv', '25degC_HWFTa.csv', '25degC_HPPC.csv'):
-        datasets = concat_data([filename], stats=stats)
-        print(f'{filename}，评估设备: {device}，样本数: {len(datasets)}')
-        metrics = evaluate(model, datasets, device=device)
+    for filename in TEST_FILES:
+        dataset = concat_data([filename], stats=stats)
+        print(f'{filename}, windows: {len(dataset)}')
+        metrics = evaluate(model, dataset, device=device)
         for name, value in metrics.items():
             print(f'{name.upper()}: {value:.6f}')

@@ -1,7 +1,7 @@
 import pandas as pd
 import torch
 from torch.utils.data import ConcatDataset, Dataset
-from config import DATA_DIR, FEATURE_COLS, WIN_SIZE
+from config import DATA_DIR, FEATURE_COLS, MAX_SAMPLE_GAP, WIN_SIZE
 
 
 def data_normalize(data, *, stats=None):
@@ -34,23 +34,28 @@ class SOCDataset(Dataset):
 
 
 def concat_data(filenames, *, stats=None):
-    """统一标准化后，按每个文件的原始行顺序生成窗口。"""
-    frames = []
-    for file_id, filename in enumerate(filenames):
-        frame = pd.read_csv(DATA_DIR / filename, usecols=[*FEATURE_COLS, 'soc'])
-        if len(frame) >= WIN_SIZE:
-            frames.append(frame.assign(file_id=file_id))
+    """按文件和采样时间切窗，使用统一的特征标准化参数。"""
+    segments = []
+    for filename in filenames:
+        frame = pd.read_csv(
+            DATA_DIR / filename,
+            usecols=['Time', *FEATURE_COLS, 'soc'],
+        )
+        dt = frame['Time'].diff()
+        segment_ids = (~dt.between(0, MAX_SAMPLE_GAP, inclusive='right')).cumsum()
+        segments.extend(
+            segment for _, segment in frame.groupby(segment_ids, sort=False)
+            if len(segment) >= WIN_SIZE
+        )
 
-    if not frames:
-        raise ValueError(f'没有至少包含 {WIN_SIZE} 行采样数据的文件')
+    if not segments:
+        raise ValueError(f'数据文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
 
-    combined = pd.concat(frames, ignore_index=True)
-    norm_data = data_normalize(combined, stats=stats)
-
-    datasets = []
-    for _, frame in norm_data.groupby('file_id', sort=False):
-        datasets.append(SOCDataset(frame[FEATURE_COLS], frame['soc'], WIN_SIZE))
-
-    dataset = ConcatDataset(datasets)
-    dataset.normalization_stats = norm_data.attrs['normalization_stats']
+    combined = pd.concat(segments, keys=range(len(segments)))
+    normalized = data_normalize(combined, stats=stats)
+    dataset = ConcatDataset([
+        SOCDataset(segment[FEATURE_COLS], segment['soc'], WIN_SIZE)
+        for _, segment in normalized.groupby(level=0, sort=False)
+    ])
+    dataset.normalization_stats = normalized.attrs['normalization_stats']
     return dataset

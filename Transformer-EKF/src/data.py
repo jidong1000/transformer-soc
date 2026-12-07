@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 import torch
 from torch.utils.data import ConcatDataset, Dataset
-from config import DATA_DIR, FEATURE_COLS, WIN_SIZE
+from config import DATA_DIR, FEATURE_COLS, MAX_SAMPLE_GAP, WIN_SIZE
 
 def Calculate_Delta_Ut(raw_data, soc_list, ocv_list, r0, r1, c1):
     '''计算Delta_Ut'''
@@ -51,30 +51,29 @@ class Delta_Ut_Dataset(Dataset):
         
         return self.features[start_idx:end_idx], self.Delta_Ut[end_idx - 1:end_idx]
 
-# def concat_data(filenames, *, stats=None):
-#     """按文件和时间切段，统一标准化后在各片段内生成窗口。"""
-#     frames = []
-#     for file_id, filename in enumerate(filenames):
-#         frame = pd.read_csv(DATA_DIR / filename, usecols=['Time', *FEATURE_COLS, 'soc'])
-#         dt = frame['Time'].diff()
-#         # 相邻时间差在 (0, 0.2] 秒内时沿用当前片段。
-#         frame['segment'] = (~dt.between(0, 0.2, inclusive='right')).cumsum()
-#         segment_size = frame.groupby('segment')['Time'].transform('size')
-#         eligible = frame.loc[segment_size >= WIN_SIZE]
-#         if not eligible.empty:
-#             frames.append(eligible.assign(file_id=file_id))
+def concat_data(filenames, *, stats=None):
+    """按文件和采样时间切窗，使用统一的特征标准化参数。"""
+    segments = []
+    for filename in filenames:
+        frame = pd.read_csv(
+            DATA_DIR / filename,
+            usecols=['Time', *FEATURE_COLS, 'Delta_Ut'],
+        )
+        dt = frame['Time'].diff()
+        segment_ids = (~dt.between(0, MAX_SAMPLE_GAP, inclusive='right')).cumsum()
+        segments.extend(
+            segment for _, segment in frame.groupby(segment_ids, sort=False)
+            if len(segment) >= WIN_SIZE
+        )
 
-#     if not frames:
-#         raise ValueError(f'数据文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
+    if not segments:
+        raise ValueError(f'数据文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
 
-#     combined = pd.concat(frames, ignore_index=True)
-#     norm_data = data_normalize(combined, stats=stats)
-
-#     datasets = []
-#     for _, segment in norm_data.groupby(['file_id', 'segment'], sort=False):
-#         datasets.append(SOCDataset(segment[FEATURE_COLS], segment['soc'], WIN_SIZE))
-
-#     dataset = ConcatDataset(datasets)
-#     dataset.normalization_stats = norm_data.attrs['normalization_stats']
-
-#     return dataset
+    combined = pd.concat(segments, keys=range(len(segments)))
+    normalized = data_normalize(combined, stats=stats)
+    dataset = ConcatDataset([
+        Delta_Ut_Dataset(segment[FEATURE_COLS], segment['Delta_Ut'], WIN_SIZE)
+        for _, segment in normalized.groupby(level=0, sort=False)
+    ])
+    dataset.normalization_stats = normalized.attrs['normalization_stats']
+    return dataset
