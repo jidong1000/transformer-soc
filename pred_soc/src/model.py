@@ -26,8 +26,8 @@ class Transformer(nn.Module):
         self.linear = nn.Linear(d_model, 1)
         self.fusion = fusion
         self.capacity_ah = capacity_ah
-        # 第 60、80、100 点对应的下标。
-        self.candidate_idx = (59, 79, 99)
+        # 第 100、200、300 点对应的下标。
+        self.candidate_idx = (99, 199, 299)
         if fusion == 'learned':
             self.score_head = nn.Linear(d_model, 1, bias=False)
             nn.init.zeros_(self.score_head.weight)
@@ -43,17 +43,17 @@ class Transformer(nn.Module):
         candidate_hidden = encode[:, self.candidate_idx, :]
         candidate_soc = self.linear(candidate_hidden).squeeze(-1)
 
-        # 把第 60、80、100 点的 SOC 预测，都换算成第 100 点的 SOC 预测
+        # 把第 100、200、300 点的 SOC 预测，都换算成第 300 点的 SOC 预测。
         dt = time[:, 1:] - time[:, :-1]
         avg_current = (current[:, :-1] + current[:, 1:]) / 2
         step_delta = avg_current * dt / (3600.0 * self.capacity_ah)
-        idx_60, idx_80, _ = self.candidate_idx
-        # 第60个点到第100个点的soc变化
-        delta_60 = step_delta[:, idx_60:].sum(dim=1)
-        # 第80个点到第100个点的soc变化
-        delta_80 = step_delta[:, idx_80:].sum(dim=1)
-        delta_100 = torch.zeros_like(delta_60)
-        delta_to_end = torch.stack((delta_60, delta_80, delta_100), dim=1)
+        idx_100, idx_200, _ = self.candidate_idx
+        # 第 100 点到第 300 点的 SOC 变化。
+        delta_100 = step_delta[:, idx_100:].sum(dim=1)
+        # 第 200 点到第 300 点的 SOC 变化。
+        delta_200 = step_delta[:, idx_200:].sum(dim=1)
+        delta_300 = torch.zeros_like(delta_100)
+        delta_to_end = torch.stack((delta_100, delta_200, delta_300), dim=1)
         aligned_soc = candidate_soc + delta_to_end.to(candidate_soc.dtype)
 
         if self.fusion == 'learned':
