@@ -34,27 +34,22 @@ class SOCDataset(Dataset):
 
 
 def concat_data(filenames, *, stats=None):
-    """按文件和时间切段，统一标准化后在各片段内生成窗口。"""
+    """统一标准化后，按每个文件的原始行顺序生成窗口。"""
     frames = []
     for file_id, filename in enumerate(filenames):
-        frame = pd.read_csv(DATA_DIR / filename, usecols=['Time', *FEATURE_COLS, 'soc'])
-        dt = frame['Time'].diff()
-        # 相邻时间差在 (0, 0.2] 秒内时沿用当前片段。
-        frame['segment'] = (~dt.between(0, 0.2, inclusive='right')).cumsum()
-        segment_size = frame.groupby('segment')['Time'].transform('size')
-        eligible = frame.loc[segment_size >= WIN_SIZE]
-        if not eligible.empty:
-            frames.append(eligible.assign(file_id=file_id))
+        frame = pd.read_csv(DATA_DIR / filename, usecols=[*FEATURE_COLS, 'soc'])
+        if len(frame) >= WIN_SIZE:
+            frames.append(frame.assign(file_id=file_id))
 
     if not frames:
-        raise ValueError(f'数据文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
+        raise ValueError(f'没有至少包含 {WIN_SIZE} 行采样数据的文件')
 
     combined = pd.concat(frames, ignore_index=True)
     norm_data = data_normalize(combined, stats=stats)
 
     datasets = []
-    for _, segment in norm_data.groupby(['file_id', 'segment'], sort=False):
-        datasets.append(SOCDataset(segment[FEATURE_COLS], segment['soc'], WIN_SIZE))
+    for _, frame in norm_data.groupby('file_id', sort=False):
+        datasets.append(SOCDataset(frame[FEATURE_COLS], frame['soc'], WIN_SIZE))
 
     dataset = ConcatDataset(datasets)
     dataset.normalization_stats = norm_data.attrs['normalization_stats']
