@@ -1,8 +1,9 @@
-import torch 
+import torch
 from torch import nn
 
 class Transformer(nn.Module):
-    def __init__(self, input_size, d_model, nhead, num_layers, dim_feedforward, dropout, max_len):
+    def __init__(self, input_size, d_model, nhead, num_layers, dim_feedforward,
+                 dropout, max_len, fusion=None, capacity_ah=2.9):
         super().__init__()
         self.max_len = max_len
         # 输入映射，将特征数量转化为模型维度
@@ -21,18 +22,42 @@ class Transformer(nn.Module):
         )
         # 多层encoder_layer堆叠
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        # 三个候选位置共用同一个 SOC 读出层。
         self.linear = nn.Linear(d_model, 1)
+        self.fusion = fusion
+        self.capacity_ah = capacity_ah
+        # 第 60、80、100 点对应的下标。
+        self.candidate_idx = (59, 79, 99)
+        if fusion == 'learned':
+            self.score_head = nn.Linear(d_model, 1, bias=False)
+            nn.init.zeros_(self.score_head.weight)
 
-    def forward(self, x):
-        B, L, F = x.shape
-
-        if L > self.max_len:
-            raise ValueError("Sequence length exceeds max_len")
+    def forward(self, x, current, time):
+        """传入原始电流和时间时融合三个候选。"""
+        seq_len = x.shape[1]
 
         input_proj = self.input_proj(x)
-        pos_embedding = self.pos_embedding[:, :L, :] + input_proj
+        pos_embedding = self.pos_embedding[:, :seq_len, :] + input_proj
         encode = self.encoder(pos_embedding)
-        # 对于sequence-to-one，只需要取最后一个时间步
-        y = self.linear(encode[:, -1, :])
 
-        return y
+        candidate_hidden = encode[:, self.candidate_idx, :]
+        candidate_soc = self.linear(candidate_hidden).squeeze(-1)
+
+        # 把第 60、80、100 点的 SOC 预测，都换算成第 100 点的 SOC 预测
+        dt = time[:, 1:] - time[:, :-1]
+        avg_current = (current[:, :-1] + current[:, 1:]) / 2
+        step_delta = avg_current * dt / (3600.0 * self.capacity_ah)
+        idx_60, idx_80, _ = self.candidate_idx
+        # 第60个点到第100个点的soc变化
+        delta_60 = step_delta[:, idx_60:].sum(dim=1)
+        # 第80个点到第100个点的soc变化
+        delta_80 = step_delta[:, idx_80:].sum(dim=1)
+        delta_100 = torch.zeros_like(delta_60)
+        delta_to_end = torch.stack((delta_60, delta_80, delta_100), dim=1)
+        aligned_soc = candidate_soc + delta_to_end.to(candidate_soc.dtype)
+
+        if self.fusion == 'learned':
+            scores = self.score_head(candidate_hidden).squeeze(-1)
+            weights = scores.softmax(dim=1)
+            return (weights * aligned_soc).sum(dim=1, keepdim=True)
+        return aligned_soc.mean(dim=1, keepdim=True)

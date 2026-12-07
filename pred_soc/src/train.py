@@ -22,10 +22,10 @@ def train(model, datasets, device='cuda'):
             train_loss = 0.0
             sample_count = 0
             
-            for x, y in tqdm(dataloader, desc=f'Epoch {epoch + 1}/{EPOCH_NUM}'):
-                x, y = x.to(device), y.to(device)
+            for x, y, current, time in tqdm(dataloader, desc=f'Epoch {epoch + 1}/{EPOCH_NUM}'):
+                x, y, current, time = x.to(device), y.to(device), current.to(device), time.to(device)
                 # 前向传播
-                y_pred = model(x)
+                y_pred = model(x, current, time)
                 # 计算损失
                 loss = criterion(y_pred, y)
                 # 反向传播
@@ -53,7 +53,8 @@ if __name__ == '__main__':
         num_layers=NUM_LAYERS,
         dim_feedforward=DIM_FEEDFORWARD,
         dropout=DROPOUT,
-        max_len=WIN_SIZE
+        max_len=WIN_SIZE,
+        fusion=FUSION
     )
     # 训练
     train(model, datasets, device='cuda')

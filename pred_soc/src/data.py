@@ -18,10 +18,12 @@ def data_normalize(data, *, stats=None):
 class SOCDataset(Dataset):
     """在一个连续片段内生成滑动窗口，标签取窗口末点。"""
 
-    def __init__(self, features, soc, win_size):
+    def __init__(self, features, soc, win_size, *, raw_current, time):
         self.win_size = win_size
-        self.features = torch.from_numpy(features.to_numpy(dtype='float32'))
-        self.soc = torch.from_numpy(soc.to_numpy(dtype='float32'))
+        self.features = torch.from_numpy(features.to_numpy(dtype='float32', copy=True))
+        self.soc = torch.from_numpy(soc.to_numpy(dtype='float32', copy=True))
+        self.raw_current = torch.from_numpy(raw_current.to_numpy(dtype='float32', copy=True))
+        self.time = torch.from_numpy(time.to_numpy(dtype='float64', copy=True))
 
     def __len__(self):
         return max(0, len(self.features) - self.win_size + 1)
@@ -30,11 +32,14 @@ class SOCDataset(Dataset):
         start_idx = idx
         end_idx = start_idx + self.win_size
         
-        return self.features[start_idx:end_idx], self.soc[end_idx - 1:end_idx]
+        window = slice(start_idx, end_idx)
+        x = self.features[window]
+        y_end = self.soc[end_idx - 1:end_idx]
+        return x, y_end, self.raw_current[window], self.time[window]
 
 
 def concat_data(filenames, *, stats=None):
-    """按文件和采样时间切窗，使用统一的特征标准化参数。"""
+    """按文件和采样时间切窗，返回原始电流和采样时间。"""
     segments = []
     for filename in filenames:
         frame = pd.read_csv(
@@ -52,9 +57,17 @@ def concat_data(filenames, *, stats=None):
         raise ValueError(f'数据文件中没有至少 {WIN_SIZE} 个采样点的连续片段')
 
     combined = pd.concat(segments, keys=range(len(segments)))
+    # Current 会被标准化，另外保留原始值供积分使用。
+    combined['Current_raw'] = combined['Current']
     normalized = data_normalize(combined, stats=stats)
     dataset = ConcatDataset([
-        SOCDataset(segment[FEATURE_COLS], segment['soc'], WIN_SIZE)
+        SOCDataset(
+            segment[FEATURE_COLS],
+            segment['soc'],
+            WIN_SIZE,
+            raw_current=segment['Current_raw'],
+            time=segment['Time'],
+        )
         for _, segment in normalized.groupby(level=0, sort=False)
     ])
     dataset.normalization_stats = normalized.attrs['normalization_stats']

@@ -18,9 +18,9 @@ def evaluate(model, datasets, device='cuda'):
     max_abs_error = 0.0
 
     with torch.inference_mode():
-        for x, y in dataloader:
-            x, y = x.to(device), y.to(device)
-            y_pred = model(x)
+        for x, y, current, time in dataloader:
+            x, y, current, time = x.to(device), y.to(device), current.to(device), time.to(device)
+            y_pred = model(x, current, time)
 
             error = y_pred - y
             abs_error = error.abs()
@@ -57,6 +57,7 @@ if __name__ == "__main__":
         dim_feedforward=DIM_FEEDFORWARD,
         dropout=DROPOUT,
         max_len=WIN_SIZE,
+        fusion=FUSION
     )
     state_dict = torch.load(model_path, map_location=device, weights_only=True)
     model.load_state_dict(state_dict)

@@ -7,7 +7,7 @@ RUNS_DIR = ROOT_DIR / 'runs'
 MODELS_DIR = ROOT_DIR / 'models'
 TRAIN_FILES = ('25degC_UDDS.csv', '25degC_US06.csv')
 TEST_FILES = ('25degC_HWFTa.csv', '25degC_LA92.csv')
-DRIVE_MODEL_PATH = MODELS_DIR / 'soc_transformer_drive_25degC.pt'
+DRIVE_MODEL_PATH = MODELS_DIR / 'soc_transformer_drive_25degC_mean.pt'
 # 参数
 FEATURE_COLS  = ['Voltage', 'Current', 'Battery_Temp_degC']
 WIN_SIZE = 100
@@ -21,3 +21,4 @@ NHEAD=4
 NUM_LAYERS=2
 DIM_FEEDFORWARD=32
 DROPOUT=0.1
+FUSION='mean'
