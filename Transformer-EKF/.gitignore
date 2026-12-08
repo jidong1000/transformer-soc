@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+/runs/
+
+# 本地 UDDS 单工况实验权重及归一化参数
+/models/soc_transformer_Ut_drive_25degC_udds.pt
+/models/soc_transformer_Ut_drive_25degC_udds.norm.json
