@@ -1,32 +1,60 @@
-# Transformer-EKF 电压残差估计
+# Transformer-EKF 电池 SOC 估计
 
-Transformer 使用最近 100 个采样点的电流和电芯温度，预测窗口末点的端电压残差 `Delta_Ut`。残差定义为 `V_meas − V_ECM`，其中 `V_ECM` 由 25 °C 的 OCV–SOC 曲线和一阶 RC 模型计算。当前代码提供残差模型的训练和离线电压评估，EKF 闭环 SOC 精度尚待验证。
+Transformer 根据窗口内的电流和电芯温度预测末点的端电压残差 `ΔV = V_meas − V_ECM`。一阶 RC–EKF 用补偿后的电压创新 `V_meas − (V_ECM + ΔV_hat)` 更新 SOC 和极化电压。
 
-## 数据与训练
+## 实验参数
 
-数据来自 Phillip Kollmeyer 在威斯康星大学麦迪逊分校采集的 Panasonic 18650PF 电芯数据。当前配置使用 25 °C 的 UDDS 和 US06 训练，共 269,771 个窗口，HWFTa 和 LA92 用于测试。文件清单和模型路径集中在 [src/config.py](src/config.py)。
+| 项目 | 设置 |
+| --- | --- |
+| 数据 | Phillip Kollmeyer 采集的 Panasonic 18650PF 电芯数据，25 °C |
+| 工况划分 | UDDS 和 US06 训练，HWFTa 和 LA92 测试 |
+| 窗口与特征 | 100 或 300 点，电流和电芯温度，使用权重配套的训练集均值和标准差 |
+| 切窗条件 | 同一文件、同一连续片段内滑动，相邻采样间隔满足 `0 < Δt ≤ 0.2 s` |
+| 训练 | Adam，MSE 损失，批大小 64，学习率 0.001，10 轮 |
+| EKF | 一阶 RC，25 °C OCV–SOC 表，容量 2.9 Ah，初始 SOC 95%，初始极化电压 0 V |
+| EKF 协方差 | `P₀ = diag(0.02², 0.02²)`，`Q = diag(1e-16, 1e-6)`，`R = 0.01² V²` |
+| SOC 参考 | CSV 中的安时积分值 `1 + Ah / 2.9`，两条工况起点均为 100% |
 
-窗口只在单个文件的连续片段内生成。相邻采样时间差须满足 `0 < Δt ≤ 0.2 s`。训练使用 Adam、MSE 损失、批大小 64、学习率 0.001，训练 10 轮。评估使用模型配套的训练集均值和标准差。
+Transformer 的预测仅回填到有效窗口末点。其余采样点的补偿为 0 V，EKF 按原始时间间隔沿整条工况递推。基础 EKF 使用相同的初值和参数。实现见 [evaluate.py](src/evaluate.py) 和 [ekf.py](src/ekf.py)。
 
-## 评估结果
+## 网络结构
 
-| 测试工况 | 窗口数 | MSE（mV²） | MAE（mV） | RMSE（mV） | 最大绝对误差（mV） |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 25 °C HWFTa | 74,964 | 3362.832 | 28.211 | 57.990 | 596.265 |
-| 25 °C LA92 | 139,884 | 1324.276 | 24.289 | 36.391 | 405.579 |
+每个时间点的两个输入特征通过线性层映射到 32 维，加上可学习位置编码，再经过 2 层 Transformer Encoder。每层使用 4 个注意力头、GELU 和 0.1 dropout，前馈层宽度为 32 或 64。最后由线性层输出一个以伏为单位的残差。
+
+- `FUSION = None` 直接用窗口末点的编码。
+- `FUSION = 'mean'` 对候选位置的编码取均值。
+- `FUSION = 'learned'` 用共享的无偏置线性层给候选位置打分，再通过 Softmax 加权求和。
+
+100 点池化的候选索引为 `(59, 79, 99)`，300 点池化为 `(99, 199, 299)`，均从 0 开始计数。评估时沿用各权重对应的候选索引。 [网络实现](src/model.py)
+
+## 实验结果
+
+电压 RMSE 按有效窗口末点计算。HWFTa 和 LA92 在 100 点配置下分别有 74,964 和 139,884 个窗口，在 300 点配置下分别有 72,964 和 137,884 个窗口。SOC RMSE 按整条工况计算。完整的 MSE、MAE 和最大绝对误差见 [logs.txt](logs.txt)。
+
+| 配置 | HWFTa 电压 RMSE（mV） | LA92 电压 RMSE（mV） | HWFTa SOC RMSE（百分点） | LA92 SOC RMSE（百分点） |
+| --- | ---: | ---: | ---: | ---: |
+| 基础 EKF，100 点电压统计范围 | 68.595 | 27.685 | 2.217 | 0.876 |
+| 基础 EKF，300 点电压统计范围 | 69.332 | 27.857 | 2.217 | 0.876 |
+| 100 点，直接取末点，前馈 32 | 57.990 | 36.391 | 0.475 | **0.723** |
+| 100 点，可学习池化，前馈 32 | 62.705 | 46.084 | **0.408** | 0.768 |
+| 100 点，均值池化，前馈 32 | 59.742 | 40.313 | 0.616 | 0.911 |
+| 300 点，可学习池化，前馈 32 | 61.202 | 41.329 | 0.651 | 0.788 |
+| 300 点，可学习池化，前馈 64 | 62.970 | 47.521 | 1.003 | 1.155 |
+
+基础行的电压 RMSE 是在参考 SOC 下计算的一阶 RC 开环误差。补偿行沿用同一口径。闭环 SOC 则由 EKF 逐点估计。
+
+## 结论
+
+HWFTa 上五组配置都降低了 SOC RMSE，LA92 上有三组改善。100 点可学习池化在 HWFTa 上比直接取末点低 0.067 个百分点，在 LA92 上高 0.045 个百分点。均值池化在两条工况上都高于直接取末点。现有结果支持将 **100 点、直接取末点**作为后续实验基线。300 点可学习池化没有进一步降低这两条工况的 SOC RMSE。
+
+LA92 上五组配置的开环电压 RMSE 都高于对应的基础值，其中三组的闭环 SOC RMSE 仍然下降。评估补偿效果时，应同时报告开环电压误差和闭环 SOC 误差。结论适用于这次 25 °C、两条测试工况和固定 EKF 参数的回放。
 
 ## 运行
 
-在仓库根目录下使用支持 CUDA 的 PyTorch 环境，安装 `pandas`、`scipy`、`tqdm` 和 `tensorboard`。
+在仓库根目录使用支持 CUDA 的 PyTorch 环境，并安装 `pandas`、`scipy`、`tqdm` 和 `tensorboard`。
 
 ```powershell
 python -B Transformer-EKF/src/evaluate.py
 ```
 
-评估加载 `models/soc_transformer_Ut_drive_25degC_single2.pt` 和对应的 `.norm.json`。重新训练时运行下面的命令，结果保存到配置指定的模型路径。
-
-```powershell
-python -B Transformer-EKF/src/train.py
-```
-
-[prepare_data.py](src/prepare_data.py) 可将新的原始 `.mat` 转为 CSV。它保留原始行序和字段，追加 `soc = 1 + Ah / 2.9` 与 `Delta_Ut`，并拒绝覆盖已有文件。
+[config.py](src/config.py) 默认选择 300 点可学习池化、前馈宽度 32 的权重。复现其他实验时，按 [logs.txt](logs.txt) 设置模型文件、窗口长度、融合方式和前馈宽度。评估脚本会加载与权重同名的 `.norm.json`。重新训练运行 `python -B Transformer-EKF/src/train.py`。 [prepare_data.py](src/prepare_data.py) 可将含 `meas` 的原始 MAT 文件转成带 SOC 和端电压残差标签的 CSV。

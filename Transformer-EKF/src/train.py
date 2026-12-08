@@ -51,7 +51,8 @@ if __name__ == "__main__":
         num_layers=NUM_LAYERS,
         dim_feedforward=DIM_FEEDFORWARD,
         dropout=DROPOUT,
-        max_len=WIN_SIZE
+        max_len=WIN_SIZE,
+        fusion=FUSION
     )
 
     train(model, datasets, device='cuda')

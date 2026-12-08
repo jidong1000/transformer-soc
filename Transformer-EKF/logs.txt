@@ -1,0 +1,131 @@
+'soc_transformer_Ut_drive_25degC_udds_us06.pt'
+    WIN_SIZE = 100
+    D_MODEL = 32
+    NHEAD = 4
+    NUM_LAYERS = 2
+    DIM_FEEDFORWARD = 32
+    DROPOUT = 0.1
+    FUSION = None
+
+    25degC_HWFTa.csv, windows: 74964
+    MSE: 3362.832 mV^2
+    MAE: 28.211 mV
+    RMSE: 57.990 mV
+    MAX_ERROR: 596.265 mV
+    ECM RMSE: 68.595 mV
+    EKF SOC RMSE: 2.217 pp
+    Transformer-EKF SOC RMSE: 0.475 pp
+    25degC_LA92.csv, windows: 139884
+    MSE: 1324.276 mV^2
+    MAE: 24.289 mV
+    RMSE: 36.391 mV
+    MAX_ERROR: 405.579 mV
+    ECM RMSE: 27.685 mV
+    EKF SOC RMSE: 0.876 pp
+    Transformer-EKF SOC RMSE: 0.723 pp
+
+'soc_transformer_Ut_drive_25degC_100_learned.pt'
+    WIN_SIZE = 100
+    D_MODEL = 32
+    NHEAD = 4
+    NUM_LAYERS = 2
+    DIM_FEEDFORWARD = 32
+    DROPOUT = 0.1
+    FUSION = 'learned'
+
+    25degC_HWFTa.csv, windows: 74964
+    MSE: 3931.968 mV^2
+    MAE: 30.180 mV
+    RMSE: 62.705 mV
+    MAX_ERROR: 592.337 mV
+    ECM RMSE: 68.595 mV
+    EKF SOC RMSE: 2.217 pp
+    Transformer-EKF SOC RMSE: 0.408 pp
+    25degC_LA92.csv, windows: 139884
+    MSE: 2123.708 mV^2
+    MAE: 27.904 mV
+    RMSE: 46.084 mV
+    MAX_ERROR: 467.160 mV
+    ECM RMSE: 27.685 mV
+    EKF SOC RMSE: 0.876 pp
+    Transformer-EKF SOC RMSE: 0.768 pp
+
+'soc_transformer_Ut_drive_25degC_100_mean.pt'
+    WIN_SIZE = 100
+    D_MODEL = 32
+    NHEAD = 4
+    NUM_LAYERS = 2
+    DIM_FEEDFORWARD = 32
+    DROPOUT = 0.1
+    FUSION = 'mean'
+
+    25degC_HWFTa.csv, windows: 74964
+    MSE: 3569.151 mV^2
+    MAE: 30.189 mV
+    RMSE: 59.742 mV
+    MAX_ERROR: 597.673 mV
+    ECM RMSE: 68.595 mV
+    EKF SOC RMSE: 2.217 pp
+    Transformer-EKF SOC RMSE: 0.616 pp
+    25degC_LA92.csv, windows: 139884
+    MSE: 1625.164 mV^2
+    MAE: 26.024 mV
+    RMSE: 40.313 mV
+    MAX_ERROR: 472.908 mV
+    ECM RMSE: 27.685 mV
+    EKF SOC RMSE: 0.876 pp
+    Transformer-EKF SOC RMSE: 0.911 pp
+
+'soc_transformer_Ut_drive_25degC_300_learned.pt'
+    WIN_SIZE = 300
+    D_MODEL = 32
+    NHEAD = 4
+    NUM_LAYERS = 2
+    DIM_FEEDFORWARD = 32
+    DROPOUT = 0.1
+    FUSION = 'learned'
+    CANDIDATE_IDX = (99, 199, 299)
+
+    25degC_HWFTa.csv, windows: 72964
+    MSE: 3745.721 mV^2
+    MAE: 30.189 mV
+    RMSE: 61.202 mV
+    MAX_ERROR: 604.587 mV
+    ECM RMSE: 69.332 mV
+    EKF SOC RMSE: 2.217 pp
+    Transformer-EKF SOC RMSE: 0.651 pp
+    25degC_LA92.csv, windows: 137884
+    MSE: 1708.058 mV^2
+    MAE: 26.912 mV
+    RMSE: 41.329 mV
+    MAX_ERROR: 398.791 mV
+    ECM RMSE: 27.857 mV
+    EKF SOC RMSE: 0.876 pp
+    Transformer-EKF SOC RMSE: 0.788 pp
+
+'soc_transformer_Ut_drive_25degC_300_learned_dim64.pt'
+    WIN_SIZE = 300
+    D_MODEL = 32
+    NHEAD = 4
+    NUM_LAYERS = 2
+    DIM_FEEDFORWARD = 64
+    DROPOUT = 0.1
+    FUSION = 'learned'
+    CANDIDATE_IDX = (99, 199, 299)
+
+    25degC_HWFTa.csv, windows: 72964
+    MSE: 3965.265 mV^2
+    MAE: 33.296 mV
+    RMSE: 62.970 mV
+    MAX_ERROR: 596.274 mV
+    ECM RMSE: 69.332 mV
+    EKF SOC RMSE: 2.217 pp
+    Transformer-EKF SOC RMSE: 1.003 pp
+    25degC_LA92.csv, windows: 137884
+    MSE: 2258.240 mV^2
+    MAE: 27.888 mV
+    RMSE: 47.521 mV
+    MAX_ERROR: 464.897 mV
+    ECM RMSE: 27.857 mV
+    EKF SOC RMSE: 0.876 pp
+    Transformer-EKF SOC RMSE: 1.155 pp

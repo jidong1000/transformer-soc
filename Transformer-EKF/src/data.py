@@ -51,6 +51,11 @@ class Delta_Ut_Dataset(Dataset):
         
         return self.features[start_idx:end_idx], self.Delta_Ut[end_idx - 1:end_idx]
 
+def continuous_segment_ids(time):
+    dt = time.diff()
+    return (~dt.between(0, MAX_SAMPLE_GAP, inclusive='right')).cumsum()
+
+
 def concat_data(filenames, *, stats=None):
     """按文件和采样时间切窗，使用统一的特征标准化参数。"""
     segments = []
@@ -59,8 +64,7 @@ def concat_data(filenames, *, stats=None):
             DATA_DIR / filename,
             usecols=['Time', *FEATURE_COLS, 'Delta_Ut'],
         )
-        dt = frame['Time'].diff()
-        segment_ids = (~dt.between(0, MAX_SAMPLE_GAP, inclusive='right')).cumsum()
+        segment_ids = continuous_segment_ids(frame['Time'])
         segments.extend(
             segment for _, segment in frame.groupby(segment_ids, sort=False)
             if len(segment) >= WIN_SIZE
